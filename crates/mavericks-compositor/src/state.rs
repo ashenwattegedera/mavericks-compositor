@@ -172,7 +172,7 @@ impl MavericksState {
         };
         output.change_current_state(
             Some(mode),
-            Some(Transform::Normal),
+            Some(Transform::Flipped180),
             Some(smithay::output::Scale::Fractional(1.0)),
             Some((0, 0).into()),
         );
@@ -425,7 +425,7 @@ impl MavericksState {
         };
         self.output.change_current_state(
             Some(mode),
-            Some(Transform::Normal),
+            Some(Transform::Flipped180),
             Some(smithay::output::Scale::Fractional(scale_factor)),
             Some((0, 0).into()),
         );
