@@ -9,6 +9,7 @@ use mavericks_session_broker::HandoffStore;
 use mavericks_wm::OptionABackdrop;
 use tracing_subscriber::EnvFilter;
 
+use crate::backend::drm_spike::{format_drm_probe, probe_drm};
 use crate::backend::winit::{WinitRunConfig, run_nested_winit};
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -16,6 +17,9 @@ struct CliOptions {
     handoff_state: Option<PathBuf>,
     greeter_mode: bool,
     startup_cmd: Option<String>,
+    probe_drm: bool,
+    record_handoff_spike: Option<PathBuf>,
+    exit_after_first_frame: bool,
     show_help: bool,
 }
 
@@ -30,6 +34,8 @@ where
         match arg.as_str() {
             "-h" | "--help" => opts.show_help = true,
             "--greeter" => opts.greeter_mode = true,
+            "--probe-drm" => opts.probe_drm = true,
+            "--exit-after-first-frame" => opts.exit_after_first_frame = true,
             "--handoff-state" => {
                 let path = iter
                     .next()
@@ -41,6 +47,12 @@ where
                     .next()
                     .ok_or_else(|| "--startup requires a command string".to_string())?;
                 opts.startup_cmd = Some(cmd);
+            }
+            "--record-handoff-spike" => {
+                let path = iter.next().ok_or_else(|| {
+                    "--record-handoff-spike requires a file or directory path".to_string()
+                })?;
+                opts.record_handoff_spike = Some(PathBuf::from(path));
             }
             other => {
                 return Err(format!("unknown option: {other}"));
@@ -59,10 +71,13 @@ fn print_usage() {
          \tmavericks-compositor [OPTIONS]\n\
          \n\
          OPTIONS:\n\
-         \t--handoff-state <PATH>   Load Option A HandoffState v1 JSON backdrop\n\
-         \t--greeter                Run in greeter compositor mode\n\
-         \t--startup <CMD>          Spawn a Wayland client after socket bind\n\
-         \t-h, --help               Print this help message"
+         \t--handoff-state <PATH>         Load Option A HandoffState v1 JSON backdrop\n\
+         \t--greeter                      Run in greeter compositor mode\n\
+         \t--startup <CMD>                Spawn a Wayland client after socket bind\n\
+         \t--probe-drm                    Print host DRM/KMS driver probe and exit\n\
+         \t--record-handoff-spike <PATH>  Record HandoffMetrics JSON on first frame\n\
+         \t--exit-after-first-frame       Exit cleanly right after frame 1 submits\n\
+         \t-h, --help                     Print this help message"
     );
 }
 
@@ -94,11 +109,19 @@ fn main() {
         return;
     }
 
+    if opts.probe_drm {
+        let report = probe_drm();
+        println!("{}", format_drm_probe(&report));
+        return;
+    }
+
     let backdrop = resolve_backdrop(opts.handoff_state.as_ref());
     if let Err(err) = run_nested_winit(WinitRunConfig {
         backdrop,
         greeter_mode: opts.greeter_mode,
         startup_cmd: opts.startup_cmd,
+        record_handoff_spike: opts.record_handoff_spike,
+        exit_after_first_frame: opts.exit_after_first_frame,
     }) {
         eprintln!("compositor exited with error: {err}");
         std::process::exit(1);
@@ -119,11 +142,21 @@ mod tests {
             "/tmp/handoff.json".to_string(),
             "--startup".to_string(),
             "mavericks-greeter".to_string(),
+            "--probe-drm".to_string(),
+            "--record-handoff-spike".to_string(),
+            "/tmp/metrics.json".to_string(),
+            "--exit-after-first-frame".to_string(),
         ])
         .expect("valid cli args should parse");
 
         assert!(opts.greeter_mode);
+        assert!(opts.probe_drm);
+        assert!(opts.exit_after_first_frame);
         assert_eq!(opts.handoff_state, Some(PathBuf::from("/tmp/handoff.json")));
         assert_eq!(opts.startup_cmd.as_deref(), Some("mavericks-greeter"));
+        assert_eq!(
+            opts.record_handoff_spike,
+            Some(PathBuf::from("/tmp/metrics.json"))
+        );
     }
 }

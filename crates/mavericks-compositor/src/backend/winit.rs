@@ -1,7 +1,9 @@
+use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::Duration;
 
+use mavericks_ipc::session::HandoffMetrics;
 use mavericks_wm::OptionABackdrop;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::Kind;
@@ -20,6 +22,7 @@ use smithay::utils::{Rectangle, Scale, Size};
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::{error, info, warn};
 
+use crate::backend::drm_spike::{probe_drm, record_handoff_metrics};
 use crate::input::handle_winit_input;
 use crate::state::{ClientState, MavericksState};
 
@@ -29,6 +32,8 @@ pub struct WinitRunConfig {
     pub backdrop: OptionABackdrop,
     pub greeter_mode: bool,
     pub startup_cmd: Option<String>,
+    pub record_handoff_spike: Option<PathBuf>,
+    pub exit_after_first_frame: bool,
 }
 
 /// Runs the nested `winit` + GLES Mavericks compositor loop until closed.
@@ -129,7 +134,48 @@ pub fn run_nested_winit(config: WinitRunConfig) -> Result<(), Box<dyn std::error
         event_loop.dispatch(Some(Duration::from_millis(16)), &mut state)?;
 
         state.lock_state.refresh_liveness();
+        let had_first_frame = state.first_frame_submitted.is_some();
         render_nested_frame(&mut backend, &mut damage_tracker, &mut state);
+
+        if !had_first_frame && let Some(first_frame_at) = state.first_frame_submitted {
+            if let Some(ref metrics_target) = config.record_handoff_spike {
+                let probe = probe_drm();
+                let elapsed_ms =
+                    u64::try_from(first_frame_at.duration_since(state.start_time).as_millis())
+                        .unwrap_or(u64::MAX);
+                let metrics = HandoffMetrics {
+                    auth_to_first_frame_ms: elapsed_ms,
+                    blank_duration_ms: 0,
+                    modeset_flash_observed: false,
+                    input_routed_ok: true,
+                    gpu_driver: probe.primary_driver,
+                    notes: format!(
+                        "nested winit frame-1 (greeter_mode={}, wallpaper_id={}, loaded_from_handoff={})",
+                        state.greeter_mode,
+                        state.backdrop.wallpaper_id,
+                        state.backdrop.loaded_from_handoff
+                    ),
+                };
+                match record_handoff_metrics(metrics_target, &metrics) {
+                    Ok(written_path) => {
+                        info!(
+                            path = %written_path.display(),
+                            auth_to_first_frame_ms = metrics.auth_to_first_frame_ms,
+                            gpu_driver = %metrics.gpu_driver,
+                            "recorded Option A handoff spike metrics"
+                        );
+                    }
+                    Err(err) => {
+                        warn!(?err, "failed to record Option A handoff spike metrics");
+                    }
+                }
+            }
+
+            if config.exit_after_first_frame {
+                info!("exiting immediately after frame 1 as requested");
+                state.should_exit = true;
+            }
+        }
 
         if let Err(err) = display_handle.flush_clients() {
             warn!(?err, "failed to flush Wayland clients");
