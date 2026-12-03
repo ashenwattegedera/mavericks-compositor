@@ -1,0 +1,16 @@
+[package]
+name = "mavericks-compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+smithay.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+mavericks-wm.workspace = true
+mavericks-design.workspace = true
+mavericks-ipc.workspace = true
+mavericks-session-broker.workspace = true
