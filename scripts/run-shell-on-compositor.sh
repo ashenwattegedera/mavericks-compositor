@@ -22,10 +22,15 @@ if [[ ! -d "$SHELL_ROOT" ]]; then
   exit 1
 fi
 
-echo "==> Building mavericks-shell"
-(cd "$SHELL_ROOT" && cargo build -p mavericks-shell)
+echo "==> Building mavericks-shell (package shell-runtime)"
+(cd "$SHELL_ROOT" && cargo build -p shell-runtime)
 
-STARTUP_CMD="$SHELL_ROOT/target/debug/mavericks-shell"
+PRELOAD_PREFIX=""
+if [[ -f /usr/lib64/libgtk4-layer-shell.so ]]; then
+  PRELOAD_PREFIX="LD_PRELOAD=\"/usr/lib64/libgtk4-layer-shell.so${LD_PRELOAD:+:$LD_PRELOAD}\" "
+fi
+
+STARTUP_CMD="${PRELOAD_PREFIX}\"$SHELL_ROOT/target/debug/mavericks-shell\""
 if [[ "$WITH_LOCK" -eq 1 ]]; then
   if [[ ! -d "$SESSION_ROOT" ]]; then
     echo "ERROR: sibling repository $SESSION_ROOT not found" >&2
@@ -34,7 +39,7 @@ if [[ "$WITH_LOCK" -eq 1 ]]; then
   echo "==> Building mavericks-auth and mavericks-lock"
   (cd "$SESSION_ROOT" && cargo build -p mavericks-auth -p mavericks-lock)
   export MAVERICKS_AUTH_BIN="$SESSION_ROOT/target/debug/mavericks-auth"
-  STARTUP_CMD="$SHELL_ROOT/target/debug/mavericks-shell & sleep 1 && $SESSION_ROOT/target/debug/mavericks-lock"
+  STARTUP_CMD="${PRELOAD_PREFIX}\"$SHELL_ROOT/target/debug/mavericks-shell\" & sleep 1 && ${PRELOAD_PREFIX}\"$SESSION_ROOT/target/debug/mavericks-lock\""
 fi
 
 echo "==> Launching mavericks-compositor with startup client"
