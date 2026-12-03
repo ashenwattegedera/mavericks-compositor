@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/mavericks-wm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+
+mavericks-design = { path = "../mavericks-core/crates/mavericks-design" }
+mavericks-ipc = { path = "../mavericks-core/crates/mavericks-ipc" }
+mavericks-session-broker = { path = "../mavericks-session/crates/mavericks-session-broker" }

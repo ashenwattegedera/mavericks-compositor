@@ -1,0 +1,15 @@
+[package]
+name = "mavericks-wm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+mavericks-design.workspace = true
+mavericks-ipc.workspace = true
+mavericks-session-broker.workspace = true
